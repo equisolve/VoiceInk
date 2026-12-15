@@ -113,7 +113,7 @@ final class EnhancementProviderLockTests: XCTestCase {
         [
             ModeConfig(
                 name: "Refine", isAIEnhancementEnabled: true, selectedAIProvider: "VoiceInk Refine",
-                selectedAIModel: VoiceInkRefineService.modelName),
+                selectedAIModel: ManagedDefaults.voiceInkRefineModel.rawValue),
             ModeConfig(name: "Ollama", isAIEnhancementEnabled: true, selectedAIProvider: "Ollama", selectedAIModel: "mistral"),
             ModeConfig(
                 name: "Gemini", isAIEnhancementEnabled: true, selectedAIProvider: "Gemini",

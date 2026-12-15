@@ -24,7 +24,7 @@ struct ManagedByOrganizationNotice: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AppMaterialCardBackground(cornerRadius: 10))
+        .background(AppGroupedCardBackground(cornerRadius: AppTheme.Radius.medium))
     }
 }
 
@@ -107,7 +107,7 @@ struct ManagedAIProviderCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AppMaterialCardBackground(cornerRadius: 10))
+        .background(AppGroupedCardBackground(cornerRadius: AppTheme.Radius.medium))
     }
 }
 

@@ -227,13 +227,6 @@ class TranscriptionModelManager: ObservableObject {
         }
     }
 
-    // MARK: - Clear current model
-
-    func clearCurrentTranscriptionModel() {
-        currentTranscriptionModel = nil
-        AppPreferences.defaults.removeObject(forKey: "CurrentTranscriptionModel")
-    }
-
     // MARK: - Handle model deletion callback
 
     /// Called when one of the local model managers deletes a model.

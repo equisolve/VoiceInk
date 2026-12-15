@@ -262,7 +262,7 @@ final class LiveManagedDefaultsTarget: ManagedDefaultsTarget {
     private let fluidAudioModelManager: FluidAudioModelManager
     private let aiService: AIService
     private let transcribeCppModelManager = TranscribeCppModelManager.shared
-    private let voiceInkRefineService = VoiceInkRefineService.shared
+    private let voiceInkRefineService = VoiceInkRefineService.service(for: ManagedDefaults.voiceInkRefineModel)
     private let menuBarManager: any MenuBarOnlySetting
     private let launchAtLoginManager: LaunchAtLoginManager?
 

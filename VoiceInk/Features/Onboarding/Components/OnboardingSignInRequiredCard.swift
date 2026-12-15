@@ -7,17 +7,12 @@ struct OnboardingSignInRequiredCard: View {
     let onSkip: () -> Void
     @ObservedObject private var controller = ManagedAISignInController.shared
 
-    private enum Metrics {
-        static let buttonHeight: CGFloat = 38
-        static let skipButtonWidth: CGFloat = 96
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: "person.crop.circle.badge.exclamationmark")
                     .font(.system(size: 22, weight: .medium))
-                    .foregroundStyle(AppTheme.Action.primaryFill)
+                    .foregroundStyle(AppTheme.Accent.primary)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Sign in to use AI enhancement")
@@ -41,34 +36,20 @@ struct OnboardingSignInRequiredCard: View {
                     Button("Cancel") { controller.cancelSignIn() }
                         .controlSize(.large)
                 } else {
-                    Button {
+                    Button("Sign in with Equisolve") {
                         controller.signIn(signInURL: signInURL)
-                    } label: {
-                        Text("Sign in with Equisolve")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(AppTheme.Action.primaryForeground)
-                            .padding(.horizontal, 18)
-                            .frame(minHeight: Metrics.buttonHeight)
-                            .background(
-                                RoundedRectangle(cornerRadius: AppTheme.Radius.control, style: .continuous)
-                                    .fill(AppTheme.Action.primaryFill)
-                            )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
                     Spacer(minLength: 8)
                 }
 
-                Button {
+                Button("Skip") {
                     controller.cancelSignIn()
                     onSkip()
-                } label: {
-                    Text("Skip")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(AppTheme.Action.secondaryForeground)
-                        .frame(width: Metrics.skipButtonWidth, height: Metrics.buttonHeight)
-                        .background(AppMaterialCardBackground(cornerRadius: AppTheme.Radius.control))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.bordered)
+                .controlSize(.large)
                 .help("Continue without signing in. You can sign in later in AI Models.")
             }
 
@@ -81,10 +62,10 @@ struct OnboardingSignInRequiredCard: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AppMaterialCardBackground(cornerRadius: 12))
+        .background(AppGroupedCardBackground(cornerRadius: AppTheme.Radius.large))
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(AppTheme.Action.primaryFill.opacity(0.55), lineWidth: 1)
+            RoundedRectangle(cornerRadius: AppTheme.Radius.large, style: .continuous)
+                .strokeBorder(AppTheme.Accent.border, lineWidth: 1)
         )
         .onAppear { controller.reload() }
     }
