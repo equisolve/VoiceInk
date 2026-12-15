@@ -18,8 +18,6 @@ struct DashboardContent: View {
     /// Insights stays locked until this much has been recorded.
     private static let insightsUnlockDuration: TimeInterval = 30 * 60
     let modelContext: ModelContext
-    let licenseState: LicenseViewModel.LicenseState
-    let onAddLicenseKey: () -> Void
 
     @State private var statsSummary: DashboardStatsSummary = .empty
     @State private var hasLoadedStatsSnapshot: Bool = false
@@ -54,14 +52,8 @@ struct DashboardContent: View {
         return descriptor
     }
 
-    init(
-        modelContext: ModelContext,
-        licenseState: LicenseViewModel.LicenseState,
-        onAddLicenseKey: @escaping () -> Void
-    ) {
+    init(modelContext: ModelContext) {
         self.modelContext = modelContext
-        self.licenseState = licenseState
-        self.onAddLicenseKey = onAddLicenseKey
 
         let cachedSummary = DashboardStatsCache.shared.currentSummary()
         _statsSummary = State(initialValue: cachedSummary ?? .empty)
@@ -154,10 +146,6 @@ struct DashboardContent: View {
         let details = DashboardHomeDetails(summary: statsSummary)
 
         return VStack(alignment: .leading, spacing: DashboardLayout.sectionSpacing) {
-            if licenseState != .licensed {
-                DashboardTrialStrip(licenseState: licenseState, onEnterKey: onAddLicenseKey)
-            }
-
             greetingHeader(subtitle: headerSubtitle(home: home, details: details))
 
             if hasAutoLearnFailure, isAutoLearnEnabled {

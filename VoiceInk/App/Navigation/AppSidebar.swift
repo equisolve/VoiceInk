@@ -208,7 +208,6 @@ extension ViewType {
 
     static let secondaryItems: [ViewType] = [
         .settings,
-        .license,
     ]
 
     static var sidebarOrder: [ViewType] {
@@ -241,7 +240,6 @@ extension ViewType {
         case .history: return AppTheme.Sidebar.history
         case .transcribeAudio: return AppTheme.Sidebar.transcribeAudio
         case .settings: return AppTheme.Sidebar.fallback
-        case .license: return AppTheme.Sidebar.license
         }
     }
 
@@ -255,7 +253,6 @@ extension ViewType {
         case .audio: return "mic.fill"
         case .dictionary: return "text.book.closed.fill"
         case .settings: return "gearshape.fill"
-        case .license: return "checkmark.seal.fill"
         }
     }
 }
