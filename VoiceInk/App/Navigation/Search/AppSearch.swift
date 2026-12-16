@@ -162,7 +162,7 @@ enum AppSearchIndex {
 
     /// Every page and its controls. Keywords are synonyms people type ("hotkey", "um").
     private static var entries: [Entry] {
-        pages + settings + audio + models + dictionary + modes + history + other
+        pages + settings + audio + models + dictionary + modes + history
     }
 
     private static var pages: [Entry] {
@@ -175,7 +175,6 @@ enum AppSearchIndex {
             Entry(String(localized: "AI Models"), nil, .models, "transcription model whisper parakeet cloud local ai"),
             Entry(String(localized: "Audio"), nil, .audio, "microphone mic input sound"),
             Entry(String(localized: "Settings"), nil, .settings, "preferences options"),
-            Entry(String(localized: "VoiceInk Pro"), nil, .license, "pro licence license key trial upgrade purchase"),
         ]
     }
 
@@ -284,12 +283,6 @@ enum AppSearchIndex {
             Entry(String(localized: "Auto-delete Transcript History"), historySettings, .history, "delete cleanup retention privacy", destination: .historySettings, anchor: .autoDeleteTranscripts),
             Entry(String(localized: "Auto-delete Audio Files"), historySettings, .history, "delete cleanup recordings storage", destination: .historySettings, anchor: .autoDeleteAudio),
             Entry(String(localized: "Open Quick History"), historySettings, .history, "shortcut hotkey quick history", destination: .historySettings, anchor: .quickHistoryShortcut),
-        ]
-    }
-
-    private static var other: [Entry] {
-        [
-            Entry(String(localized: "Manage License"), nil, .license, "license licence key activate deactivate"),
         ]
     }
 }

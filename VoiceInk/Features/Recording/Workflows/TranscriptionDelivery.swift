@@ -213,15 +213,9 @@ final class TranscriptionDelivery {
         return SessionMetricRecorder.TargetApp(bundleID: bundleID, name: name.isEmpty ? bundleID : name)
     }
 
+    /// Upstream prepends a "trial has ended" upgrade notice for unlicensed builds. This fork has no license page, so
+    /// the text goes out as transcribed.
     private func deliverableText(from text: String) -> String {
-        var textToDeliver = text
-        if let restrictionMessage = LicenseViewModel.shared.usageRestrictionMessage {
-            textToDeliver = """
-                \(restrictionMessage)
-                \n\(textToDeliver)
-                """
-        }
-
-        return textToDeliver
+        text
     }
 }

@@ -404,7 +404,6 @@ struct VoiceInkApp: App {
                             })
                 }
             }
-            .licenseCelebrationPresenter()
             .onReceive(
                 LifecycleObserver.shared.publisher(
                     for: [.applicationDidBecomeActive, .systemDidWake]
