@@ -92,7 +92,8 @@ extension PinnedFluidAudioModels {
 
     /// Paths are relative to the variant folder FluidAudio installs, `<language>/1120ms`. FluidAudio downloads the
     /// repository's `<language>/1120ms` folder without its `.mlpackage` sources and its single `encoder.mlmodelc`, then
-    /// moves `encoder-v2/1120ms/encoder_v2.mlmodelc` into the variant folder.
+    /// moves `encoder-v2/1120ms/encoder_v2.mlmodelc` into the variant folder. Once `metadata.json` is on disk,
+    /// FluidAudio skips the variant files but still downloads, and resumes, the encoder.
     static let nemotronLatin = PinnedModelRepository(
         displayName: "Nemotron Latin",
         remotePath: "FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML",
@@ -121,7 +122,8 @@ extension PinnedFluidAudioModels {
             PinnedModelFile(path: "preprocessor.mlmodelc/weights/weight.bin", size: 592_384, sha256: "297514e2b211d14b0e53cb97193d679bb89ead98d28e578f3f1d049ddbcc36b3"),
             PinnedModelFile(path: "tokenizer.json", size: 47_848, sha256: "6ab62f1a8c2352b0a8359e2f749eff49ea108e02fddb2606fc673678e6ffde06"),
         ],
-        skipsDownloadWhenPresent: ModelNames.NemotronMultilingualStreaming.metadata
+        skipsDownloadWhenPresent: ModelNames.NemotronMultilingualStreaming.metadata,
+        downloadedSeparately: ModelNames.NemotronMultilingualStreaming.encoderV2File + "/"
     )
 
     /// Same layout as `nemotronLatin`, from the `multilingual/1120ms` folder of the same commit.
@@ -153,6 +155,7 @@ extension PinnedFluidAudioModels {
             PinnedModelFile(path: "preprocessor.mlmodelc/weights/weight.bin", size: 592_384, sha256: "297514e2b211d14b0e53cb97193d679bb89ead98d28e578f3f1d049ddbcc36b3"),
             PinnedModelFile(path: "tokenizer.json", size: 284_969, sha256: "fb70c8fcb6472cda2bdb799b156a8941e72762344a7c636d3b1275f1d53c4a6b"),
         ],
-        skipsDownloadWhenPresent: ModelNames.NemotronMultilingualStreaming.metadata
+        skipsDownloadWhenPresent: ModelNames.NemotronMultilingualStreaming.metadata,
+        downloadedSeparately: ModelNames.NemotronMultilingualStreaming.encoderV2File + "/"
     )
 }

@@ -95,8 +95,8 @@ class FluidAudioTranscriptionService: TranscriptionService {
         }
 
         let task = Task {
-            let cacheDirectory = AsrModels.defaultCacheDirectory(for: version)
-            guard AsrModels.modelsExist(at: cacheDirectory, version: version) else {
+            let cacheDirectory = FluidAudioModelManager.parakeetCacheDirectory(for: version)
+            guard FluidAudioModelManager.parakeetModelFilesExist(for: version, at: cacheDirectory) else {
                 throw AsrModelsError.loadingFailed(
                     "Parakeet model files are incomplete. Download the model from AI Models."
                 )

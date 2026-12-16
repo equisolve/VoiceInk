@@ -326,6 +326,136 @@ final class PinnedFluidAudioModelsTests: XCTestCase {
         )
     }
 
+    /// FluidAudio skips the Nemotron variant files once metadata.json exists, but still downloads encoder_v2 into
+    /// `encoder-v2/1120ms` and resumes it. A folder interrupted there has every variant file, so it stays.
+    func testNemotronFolderInterruptedInTheEncoderIsKeptToResume() async throws {
+        for repository in [PinnedFluidAudioModels.nemotronLatin, PinnedFluidAudioModels.nemotronMultilingual] {
+            let directory = try makeDirectory()
+            try writeMarker(repository.revision, in: directory)
+            for file in repository.files where !file.path.hasPrefix("encoder_v2.mlmodelc/") {
+                try writeTamperedFile(repository, path: file.path, in: directory)
+            }
+            let staging = directory.appendingPathComponent("encoder-v2/1120ms", isDirectory: true)
+            let partial = staging.appendingPathComponent("encoder_v2.mlmodelc/weights/weight.bin.partial")
+            try FileManager.default.createDirectory(
+                at: partial.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try Data("partial".utf8).write(to: partial)
+            try writeMarker(repository.revision, in: staging)
+
+            let isVerified = await PinnedFluidAudioModels.prepareForDownload(repository, at: directory)
+
+            XCTAssertFalse(isVerified, repository.displayName)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: partial.path), repository.displayName)
+            XCTAssertTrue(
+                FileManager.default.fileExists(atPath: directory.appendingPathComponent("metadata.json").path),
+                repository.displayName
+            )
+        }
+    }
+
+    /// A folder interrupted while FluidAudio downloads the variant files, after metadata.json arrived, lacks a variant
+    /// file that FluidAudio will skip. It must be removed even when the encoder download has started.
+    func testNemotronFolderInterruptedInTheVariantIsRemovedBeforeADownload() async throws {
+        let repository = PinnedFluidAudioModels.nemotronLatin
+        let directory = try makeDirectory()
+        try writeMarker(repository.revision, in: directory)
+        for file in repository.files where file.path != "tokenizer.json" {
+            try writeTamperedFile(repository, path: file.path, in: directory)
+        }
+
+        let isVerified = await PinnedFluidAudioModels.prepareForDownload(repository, at: directory)
+
+        XCTAssertFalse(isVerified)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+    }
+
+    // MARK: - Downloaded state
+
+    /// FluidAudio 762baf6 downloaded Nemotron from `main`: encoder.mlmodelc, no encoder_v2.mlmodelc, no marker. That
+    /// folder can never load under the pin, so it must read as not downloaded for the UI to offer a download.
+    @MainActor
+    func testOldNemotronFolderReadsAsNotDownloaded() throws {
+        try writeOldNemotronFolder()
+
+        XCTAssertFalse(FluidAudioModelManager().isFluidAudioModelDownloaded(named: "nemotron-latin-0.6b"))
+    }
+
+    @MainActor
+    func testNemotronFolderWithEveryPinnedFileReadsAsDownloaded() throws {
+        let directory = FluidAudioModelManager.nemotronCacheDirectory(for: "nemotron-latin-0.6b")
+        try writeTamperedInstall(PinnedFluidAudioModels.nemotronLatin, in: directory)
+
+        XCTAssertTrue(FluidAudioModelManager().isFluidAudioModelDownloaded(named: "nemotron-latin-0.6b"))
+    }
+
+    func testDownloadReplacesAnOldNemotronFolder() async throws {
+        let directory = try writeOldNemotronFolder()
+        var downloadRan = false
+        var oldFolderPresentDuringDownload = true
+
+        do {
+            try await FluidAudioModelManager.downloadPinned(PinnedFluidAudioModels.nemotronLatin, at: directory) {
+                downloadRan = true
+                oldFolderPresentDuringDownload = FileManager.default.fileExists(atPath: directory.path)
+            }
+            XCTFail("Verification passed without the pinned files")
+        } catch PinnedModelVerificationError.notDownloaded {
+        }
+
+        XCTAssertTrue(downloadRan)
+        XCTAssertFalse(oldFolderPresentDuringDownload)
+    }
+
+    /// Parakeet V2 and Silero VAD folders with every file FluidAudio loads but one pinned file missing read as not
+    /// downloaded, and as downloaded once that file is there.
+    @MainActor
+    func testParakeetFolderMissingAPinnedFileReadsAsNotDownloaded() throws {
+        let directory = FluidAudioModelManager.parakeetCacheDirectory(for: .v2)
+        try writeTamperedInstall(PinnedFluidAudioModels.parakeetV2, in: directory)
+        try FileManager.default.removeItem(at: directory.appendingPathComponent("config.json"))
+        try writeTamperedInstall(PinnedFluidAudioModels.vad, in: PinnedFluidAudioModels.vadDirectory)
+        let manager = FluidAudioModelManager()
+
+        XCTAssertFalse(manager.isFluidAudioModelDownloaded(named: "parakeet-tdt-0.6b-v2"))
+
+        try writeTamperedFile(PinnedFluidAudioModels.parakeetV2, path: "config.json", in: directory)
+        XCTAssertTrue(manager.isFluidAudioModelDownloaded(named: "parakeet-tdt-0.6b-v2"))
+
+        try FileManager.default.removeItem(at: PinnedFluidAudioModels.vadDirectory.appendingPathComponent("config.json"))
+        XCTAssertFalse(manager.isFluidAudioModelDownloaded(named: "parakeet-tdt-0.6b-v2"))
+    }
+
+    @MainActor
+    func testParakeetUnifiedFolderMissingAPinnedFileReadsAsNotDownloaded() throws {
+        let directory = FluidAudioModelManager.parakeetUnifiedCacheDirectory()
+        try writeTamperedInstall(PinnedFluidAudioModels.parakeetUnified, in: directory)
+        try FileManager.default.removeItem(at: directory.appendingPathComponent("config.json"))
+        let manager = FluidAudioModelManager()
+
+        XCTAssertFalse(manager.isFluidAudioModelDownloaded(named: "parakeet-unified-0.6b"))
+
+        try writeTamperedFile(PinnedFluidAudioModels.parakeetUnified, path: "config.json", in: directory)
+        XCTAssertTrue(manager.isFluidAudioModelDownloaded(named: "parakeet-unified-0.6b"))
+    }
+
+    /// A Parakeet load stops at the presence check, with the message that sends the user to download, before it reads
+    /// a folder that lacks a pinned file.
+    func testParakeetLoadNeedsEveryPinnedFile() async throws {
+        let directory = FluidAudioModelManager.parakeetCacheDirectory(for: .v2)
+        try writeTamperedInstall(PinnedFluidAudioModels.parakeetV2, in: directory)
+        try FileManager.default.removeItem(at: directory.appendingPathComponent("config.json"))
+
+        do {
+            _ = try await FluidAudioTranscriptionService().getOrLoadModels(for: .v2)
+            XCTFail("Parakeet loaded without every pinned file")
+        } catch AsrModelsError.loadingFailed {
+        }
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: directory.path))
+    }
+
     // MARK: - Verifying before a load
 
     /// A recording or prewarm can verify a folder while FluidAudio is still downloading into it. A missing file means
@@ -472,6 +602,25 @@ final class PinnedFluidAudioModelsTests: XCTestCase {
             FluidAudioModelManager.nemotronCacheDirectory(for: "nemotron-latin-0.6b").standardizedFileURL.path
                 .hasPrefix(root)
         )
+        for version in [AsrModelVersion.v2, .v3, .ultra] {
+            let directory = FluidAudioModelManager.parakeetCacheDirectory(for: version)
+            XCTAssertTrue(directory.standardizedFileURL.path.hasPrefix(root), directory.path)
+            XCTAssertEqual(directory.lastPathComponent, AsrModels.defaultCacheDirectory(for: version).lastPathComponent)
+        }
+    }
+
+    /// The Parakeet load reads the folder inside the models folder, so it verifies, and deletes, the files there.
+    func testParakeetLoadVerifiesTheFilesInTheModelsFolder() async throws {
+        let directory = FluidAudioModelManager.parakeetCacheDirectory(for: .v2)
+        try writeTamperedInstall(PinnedFluidAudioModels.parakeetV2, in: directory)
+
+        do {
+            _ = try await FluidAudioTranscriptionService().getOrLoadModels(for: .v2)
+            XCTFail("Parakeet loaded files that fail verification")
+        } catch PinnedModelVerificationError.invalidFileSize {
+        }
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
     }
 
     /// Downloads Parakeet Ultra from Hugging Face with the app's download code, into the test models folder, and loads
@@ -575,12 +724,13 @@ final class PinnedFluidAudioModelsTests: XCTestCase {
         try Data((revision + "\n").utf8).write(to: directory.appendingPathComponent(".fluidaudio-revision"))
     }
 
-    /// Writes a one-byte file at a pinned path, so the file is present but fails its size check.
+    /// Writes a one-byte file at a pinned path, so the file is present but fails its size check. A `model.mil` holds
+    /// `}`, so FluidAudio's load-ready check, which wants a program that ends with a closing brace, accepts it.
     private func writeTamperedFile(_ repository: PinnedModelRepository, path: String, in directory: URL) throws {
         XCTAssertTrue(repository.files.contains { $0.path == path }, path)
         let url = directory.appendingPathComponent(path)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data("x".utf8).write(to: url)
+        try Data((url.lastPathComponent == "model.mil" ? "}" : "x").utf8).write(to: url)
     }
 
     /// Writes every pinned file with the wrong size.
@@ -591,6 +741,33 @@ final class PinnedFluidAudioModelsTests: XCTestCase {
             try writeTamperedFile(repository, path: file.path, in: directory)
         }
         try writeMarker(repository.revision, in: directory)
+    }
+
+    /// The Nemotron Latin folder FluidAudio 762baf6 left: encoder.mlmodelc instead of encoder_v2.mlmodelc, no marker.
+    @discardableResult
+    private func writeOldNemotronFolder() throws -> URL {
+        let directory = FluidAudioModelManager.nemotronCacheDirectory(for: "nemotron-latin-0.6b")
+        temporaryDirectories.append(directory)
+        try? FileManager.default.removeItem(at: directory)
+        let paths = [
+            "metadata.json",
+            "tokenizer.json",
+            "encoder.mlmodelc/coremldata.bin",
+            "encoder.mlmodelc/weights/weight.bin",
+            "decoder.mlmodelc/coremldata.bin",
+            "decoder_joint.mlmodelc/coremldata.bin",
+            "joint.mlmodelc/coremldata.bin",
+            "preprocessor.mlmodelc/coremldata.bin",
+        ]
+        for path in paths {
+            let url = directory.appendingPathComponent(path)
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try Data("x".utf8).write(to: url)
+        }
+        return directory
     }
 
     private func makeTamperedNemotronInstall() throws -> URL {

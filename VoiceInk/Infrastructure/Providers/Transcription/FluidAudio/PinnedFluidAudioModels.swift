@@ -18,10 +18,13 @@ struct PinnedModelRepository: Sendable {
     /// A full Hugging Face commit SHA. Branch names are not allowed.
     let revision: String
     let files: [PinnedModelFile]
-    /// A pinned file whose presence makes FluidAudio skip the whole download. A partial folder that has this file
-    /// never finishes downloading, so VoiceInk deletes it before downloading again. Nil when FluidAudio resumes any
-    /// partial folder of the pinned commit.
+    /// A pinned file whose presence makes FluidAudio skip downloading the files outside `downloadedSeparately`. A
+    /// partial folder that has this file but lacks another of those files never finishes downloading, so VoiceInk
+    /// deletes it before downloading again. Nil when FluidAudio resumes any partial folder of the pinned commit.
     var skipsDownloadWhenPresent: String? = nil
+    /// A folder prefix, such as `encoder_v2.mlmodelc/`, whose files FluidAudio downloads in a second step even when
+    /// `skipsDownloadWhenPresent` is present, resuming an interrupted download. Nil when there is no second step.
+    var downloadedSeparately: String? = nil
 }
 
 enum PinnedModelVerificationError: LocalizedError {
@@ -167,7 +170,8 @@ enum PinnedFluidAudioModels {
 
     // MARK: - Directories
 
-    /// The folder VoiceInk keeps FluidAudio models in. During unit tests it is a temporary folder, so tests never read
+    /// The folder VoiceInk keeps every FluidAudio model in, and the folder it passes to every FluidAudio download. In
+    /// the app it is FluidAudio's own models folder. During unit tests it is a temporary folder, so tests never read
     /// or delete the models of a copy of VoiceInk installed on the same Mac.
     static let fluidAudioModelsRootDirectory: URL = {
         let base: URL
@@ -231,23 +235,38 @@ enum PinnedFluidAudioModels {
 
     /// Call before downloading a pinned model. Returns true when `directory` already holds a verified copy of the pin,
     /// so no download is needed. Otherwise keeps `directory` only when it is an interrupted download of the pin that
-    /// FluidAudio resumes: its revision marker names the pinned commit and it lacks the repository's
-    /// `skipsDownloadWhenPresent` file. Any other folder is deleted. FluidAudio skips downloading a Nemotron variant
-    /// whose metadata is already on disk, so a kept folder from another commit, or a partial Nemotron folder, would
-    /// never finish and would fail verification after every download.
+    /// FluidAudio resumes: its revision marker names the pinned commit, and FluidAudio won't skip a file it still
+    /// lacks (see `downloadSkipsAMissingFile`). Any other folder is deleted. A kept folder from another commit, or one
+    /// that FluidAudio would skip, would never finish and would fail verification after every download.
     static func prepareForDownload(_ repository: PinnedModelRepository, at directory: URL) async -> Bool {
         if await verifyExistingInstall(repository, at: directory) {
             return true
         }
         let resumable =
             storedRevision(at: directory) == repository.revision
-            && !(repository.skipsDownloadWhenPresent.map {
-                FileManager.default.fileExists(atPath: directory.appendingPathComponent($0).path)
-            } ?? false)
+            && !downloadSkipsAMissingFile(repository, at: directory)
         if !resumable {
             try? FileManager.default.removeItem(at: directory)
         }
         return false
+    }
+
+    /// True when the repository's `skipsDownloadWhenPresent` file is in `directory` and a pinned file outside
+    /// `downloadedSeparately` is missing. FluidAudio skips downloading that missing file, so the folder never
+    /// finishes. A Nemotron folder interrupted while FluidAudio downloads `encoder_v2.mlmodelc` has every other file,
+    /// so it returns false and FluidAudio resumes the encoder.
+    private static func downloadSkipsAMissingFile(_ repository: PinnedModelRepository, at directory: URL) -> Bool {
+        guard let skipFile = repository.skipsDownloadWhenPresent,
+            FileManager.default.fileExists(atPath: directory.appendingPathComponent(skipFile).path)
+        else {
+            return false
+        }
+        return repository.files.contains { file in
+            if let separate = repository.downloadedSeparately, file.path.hasPrefix(separate) {
+                return false
+            }
+            return !FileManager.default.fileExists(atPath: directory.appendingPathComponent(file.path).path)
+        }
     }
 
     /// The commit named by FluidAudio's revision marker in `directory`, or nil when there is no marker.
@@ -301,8 +320,8 @@ enum PinnedFluidAudioModels {
         try Data((repository.revision + "\n").utf8).write(to: marker, options: .atomic)
     }
 
-    /// True when every pinned file is present, whatever its contents. Used to decide whether to check an existing
-    /// install before downloading.
+    /// True when every pinned file is present, whatever its contents. Used to decide whether a model is downloaded and
+    /// whether to check an existing install before downloading.
     static func allFilesPresent(_ repository: PinnedModelRepository, at directory: URL) -> Bool {
         firstMissingFile(repository, at: directory) == nil
     }

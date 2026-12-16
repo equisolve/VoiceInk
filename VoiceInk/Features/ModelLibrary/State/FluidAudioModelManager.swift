@@ -219,19 +219,36 @@ class FluidAudioModelManager: ObservableObject {
 
     // MARK: - Query helpers
 
+    /// True when FluidAudio's load-ready check passes and every pinned file is present. A folder from before the pins,
+    /// such as a Nemotron folder with `encoder.mlmodelc` and no `encoder_v2.mlmodelc`, reads as not downloaded, so the
+    /// UI offers a download, and the download replaces the folder.
     func isFluidAudioModelDownloaded(named modelName: String) -> Bool {
         switch Self.modelKind(for: modelName) {
         case .nemotron(let variant):
-            return Self.nemotronRequiredFilesExist(in: Self.nemotronCacheDirectory(for: variant))
+            let directory = Self.nemotronCacheDirectory(for: variant)
+            return Self.nemotronRequiredFilesExist(in: directory)
+                && PinnedFluidAudioModels.allFilesPresent(variant.pinnedRepository, at: directory)
         case .parakeetUnified:
             let directory = cacheDirectory(for: modelName)
             return Self.parakeetUnifiedRequiredFiles.allSatisfy {
                 Self.modelFileIsReady(at: directory.appendingPathComponent($0))
-            }
+            } && PinnedFluidAudioModels.allFilesPresent(PinnedFluidAudioModels.parakeetUnified, at: directory)
         case .parakeet(let version):
-            return AsrModels.modelsExist(at: cacheDirectory(for: version), version: version)
+            return Self.parakeetModelFilesExist(for: version, at: cacheDirectory(for: version))
                 && Self.vadModelFilesExist()
         }
+    }
+
+    /// True when FluidAudio's load-ready check passes for the Parakeet model in `directory` and, for a pinned version,
+    /// every pinned file is present.
+    nonisolated static func parakeetModelFilesExist(for version: AsrModelVersion, at directory: URL) -> Bool {
+        guard AsrModels.modelsExist(at: directory, version: version) else {
+            return false
+        }
+        guard let pinnedRepository = PinnedFluidAudioModels.repository(for: version) else {
+            return true
+        }
+        return PinnedFluidAudioModels.allFilesPresent(pinnedRepository, at: directory)
     }
 
     func isFluidAudioModelDownloaded(_ model: FluidAudioModel) -> Bool {
@@ -323,6 +340,7 @@ class FluidAudioModelManager: ObservableObject {
                     let downloadedDirectory = try await StreamingNemotronMultilingualAsrManager.downloadVariant(
                         languageCode: variant.downloadLanguageCode,
                         chunkMs: Self.nemotronChunkMs,
+                        to: Self.fluidAudioModelsRootDirectory(),
                         progressHandler: progressHandler
                     )
                     guard downloadedDirectory.standardizedFileURL == modelDirectory.standardizedFileURL else {
@@ -345,7 +363,7 @@ class FluidAudioModelManager: ObservableObject {
                 else {
                     throw AsrModelsError.loadingFailed("Unsupported Parakeet model version.")
                 }
-                let cacheDirectory = AsrModels.defaultCacheDirectory(for: version)
+                let cacheDirectory = Self.parakeetCacheDirectory(for: version)
                 try await Self.downloadVerifiedParakeet(
                     repo,
                     version: version,
@@ -455,6 +473,15 @@ class FluidAudioModelManager: ObservableObject {
         await batchManager.cleanup()
     }
 
+    /// The folder of a Parakeet model, inside `fluidAudioModelsRootDirectory`. In the app this is the folder
+    /// `AsrModels.defaultCacheDirectory(for:)` returns. A version VoiceInk doesn't offer falls back to that folder.
+    nonisolated static func parakeetCacheDirectory(for version: AsrModelVersion) -> URL {
+        guard let repo = parakeetRepo(for: version) else {
+            return AsrModels.defaultCacheDirectory(for: version)
+        }
+        return fluidAudioModelsRootDirectory().appendingPathComponent(repo.folderName, isDirectory: true)
+    }
+
     nonisolated private static func parakeetRepo(for version: AsrModelVersion) -> Repo? {
         switch version {
         case .v2:
@@ -514,7 +541,7 @@ class FluidAudioModelManager: ObservableObject {
     }
 
     private func cacheDirectory(for version: AsrModelVersion) -> URL {
-        AsrModels.defaultCacheDirectory(for: version)
+        Self.parakeetCacheDirectory(for: version)
     }
 
     nonisolated static var parakeetUnifiedRequiredFiles: Set<String> {
@@ -524,11 +551,10 @@ class FluidAudioModelManager: ObservableObject {
     }
 
     nonisolated private static func vadModelFilesExist() -> Bool {
-        let directory = fluidAudioModelsRootDirectory()
-            .appendingPathComponent(Repo.vad.folderName, isDirectory: true)
+        let directory = PinnedFluidAudioModels.vadDirectory
         return ModelNames.VAD.requiredModels.allSatisfy {
             modelFileIsReady(at: directory.appendingPathComponent($0))
-        }
+        } && PinnedFluidAudioModels.allFilesPresent(PinnedFluidAudioModels.vad, at: directory)
     }
 
     // Match FluidAudio's load-ready check so preserved partial downloads stay retryable.
