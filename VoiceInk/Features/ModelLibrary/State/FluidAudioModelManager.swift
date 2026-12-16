@@ -61,7 +61,8 @@ class FluidAudioModelManager: ObservableObject {
     nonisolated private static var parakeetUnifiedOfflineVariant: String {
         parakeetUnifiedPrecision == .fp16 ? "offline-fp16" : "offline"
     }
-    nonisolated private static let nemotronChunkMs = 1120
+    /// The Nemotron pins list the files of this tier only.
+    nonisolated static let nemotronChunkMs = 1120
 
     nonisolated private static var parakeetUnifiedStreamingEncoderFile: String {
         ModelNames.ParakeetUnified.streamingEncoderFile(
@@ -93,6 +94,45 @@ class FluidAudioModelManager: ObservableObject {
                 return "auto"
             }
         }
+
+        var pinnedRepository: PinnedModelRepository {
+            switch self {
+            case .latin:
+                return PinnedFluidAudioModels.nemotronLatin
+            case .multilingual:
+                return PinnedFluidAudioModels.nemotronMultilingual
+            }
+        }
+    }
+
+    /// The pinned repository for a FluidAudio model, or nil for a Parakeet version VoiceInk doesn't offer.
+    nonisolated static func pinnedRepository(forModelNamed modelName: String) -> PinnedModelRepository? {
+        switch modelKind(for: modelName) {
+        case .nemotron(let variant):
+            return variant.pinnedRepository
+        case .parakeetUnified:
+            return PinnedFluidAudioModels.parakeetUnified
+        case .parakeet(let version):
+            return PinnedFluidAudioModels.repository(for: version)
+        }
+    }
+
+    /// Verifies the installed Nemotron files against the pin and returns their folder. Throws without deleting anything
+    /// when a file is missing, because a download may be writing the folder now. Deletes the files and throws when a
+    /// size or hash differs from the pin. See `PinnedFluidAudioModels.ensureVerified`.
+    nonisolated static func verifiedNemotronCacheDirectory(for modelName: String) async throws -> URL {
+        let variant = NemotronVariant(modelName: modelName) ?? .multilingual
+        let directory = nemotronCacheDirectory(for: variant)
+        try await PinnedFluidAudioModels.ensureVerified(variant.pinnedRepository, at: directory)
+        return directory
+    }
+
+    /// Verifies the installed Parakeet Unified files against the pin and returns their folder. Behaves like
+    /// `verifiedNemotronCacheDirectory(for:)`.
+    nonisolated static func verifiedParakeetUnifiedCacheDirectory() async throws -> URL {
+        let directory = parakeetUnifiedCacheDirectory()
+        try await PinnedFluidAudioModels.ensureVerified(PinnedFluidAudioModels.parakeetUnified, at: directory)
+        return directory
     }
 
     nonisolated static func isNemotronModel(named modelName: String) -> Bool {
@@ -260,26 +300,35 @@ class FluidAudioModelManager: ObservableObject {
         do {
             switch Self.modelKind(for: modelName) {
             case .parakeetUnified:
-                try await ModelHub.download(
-                    .parakeetUnified,
-                    to: Self.fluidAudioModelsRootDirectory(),
-                    variant: Self.parakeetUnifiedOfflineVariant,
-                    additionalModelNames: [Self.parakeetUnifiedStreamingEncoderFile],
-                    progressHandler: Self.downloadOnlyProgressHandler(forwarding: progressHandler)
-                )
-                try Task.checkCancellation()
+                try await Self.downloadPinned(
+                    PinnedFluidAudioModels.parakeetUnified,
+                    at: Self.parakeetUnifiedCacheDirectory()
+                ) {
+                    try await ModelHub.download(
+                        .parakeetUnified,
+                        to: Self.fluidAudioModelsRootDirectory(),
+                        variant: Self.parakeetUnifiedOfflineVariant,
+                        additionalModelNames: [Self.parakeetUnifiedStreamingEncoderFile],
+                        progressHandler: Self.downloadOnlyProgressHandler(forwarding: progressHandler)
+                    )
+                }
                 beginModelPreparation(for: modelName, downloadID: downloadID)
                 try await Self.optimizeParakeetUnifiedRealtimeModel()
                 try Task.checkCancellation()
                 try await Self.optimizeParakeetUnifiedBatchModel()
                 try Task.checkCancellation()
             case .nemotron(let variant):
-                let modelDirectory = try await StreamingNemotronMultilingualAsrManager.downloadVariant(
-                    languageCode: variant.downloadLanguageCode,
-                    chunkMs: Self.nemotronChunkMs,
-                    progressHandler: progressHandler
-                )
-                try Task.checkCancellation()
+                let modelDirectory = Self.nemotronCacheDirectory(for: variant)
+                try await Self.downloadPinned(variant.pinnedRepository, at: modelDirectory) {
+                    let downloadedDirectory = try await StreamingNemotronMultilingualAsrManager.downloadVariant(
+                        languageCode: variant.downloadLanguageCode,
+                        chunkMs: Self.nemotronChunkMs,
+                        progressHandler: progressHandler
+                    )
+                    guard downloadedDirectory.standardizedFileURL == modelDirectory.standardizedFileURL else {
+                        throw AsrModelsError.loadingFailed("Nemotron downloaded to an unexpected folder.")
+                    }
+                }
                 beginModelPreparation(for: modelName, downloadID: downloadID)
                 let manager = StreamingNemotronMultilingualAsrManager()
                 do {
@@ -291,59 +340,31 @@ class FluidAudioModelManager: ObservableObject {
                 await manager.cleanup()
                 try Task.checkCancellation()
             case .parakeet(let version):
-                guard let repo = Self.parakeetRepo(for: version) else {
+                guard let repo = Self.parakeetRepo(for: version),
+                    let pinnedRepository = PinnedFluidAudioModels.repository(for: version)
+                else {
                     throw AsrModelsError.loadingFailed("Unsupported Parakeet model version.")
                 }
-                PinnedFluidAudioModels.installRevisionPins()
-                let pinnedRepository = PinnedFluidAudioModels.repository(for: version)
                 let cacheDirectory = AsrModels.defaultCacheDirectory(for: version)
-                // An install that already matches the pinned hashes is kept. Without this check, FluidAudio would
-                // delete an install made before the pin, because it has no revision marker, and download it again.
-                var needsDownload = true
-                if let pinnedRepository {
-                    needsDownload = !(await PinnedFluidAudioModels.verifyExistingInstall(
-                        pinnedRepository,
-                        at: cacheDirectory
-                    ))
-                }
-                if needsDownload {
-                    try await ModelHub.download(
-                        repo,
-                        to: cacheDirectory.deletingLastPathComponent(),
-                        variant: version == .v3 ? ParakeetEncoderPrecision.int8.rawValue : nil,
-                        additionalModelNames: [ModelNames.ASR.vocabularyFile],
-                        progressHandler: Self.downloadOnlyProgressHandler(forwarding: progressHandler)
-                    )
-                } else {
-                    logger.notice("Existing Parakeet files match the pinned hashes; skipping download")
-                }
-                try Task.checkCancellation()
-                if let pinnedRepository {
-                    // Deletes the files and throws when any hash differs from the pinned value.
-                    try await PinnedFluidAudioModels.ensureVerified(pinnedRepository, at: cacheDirectory)
-                    logger.notice(
-                        "Verified \(pinnedRepository.remotePath, privacy: .public) at \(pinnedRepository.revision, privacy: .public)"
-                    )
-                }
+                try await Self.downloadVerifiedParakeet(
+                    repo,
+                    version: version,
+                    pinnedRepository: pinnedRepository,
+                    to: cacheDirectory,
+                    progressHandler: progressHandler
+                )
                 try await PinnedFluidAudioModels.prepareVad()
                 try Task.checkCancellation()
                 beginModelPreparation(for: modelName, downloadID: downloadID)
-                if pinnedRepository != nil {
-                    // Core ML compiles the model on its first load, which takes seconds; keep that off the main actor.
-                    try await Task.detached(priority: .userInitiated) {
-                        _ = try AsrModels.loadLocal(
-                            from: cacheDirectory,
-                            version: version,
-                            encoderPrecision: .int8
-                        )
-                    }.value
-                } else {
-                    _ = try await AsrModels.load(
+                // Core ML compiles the model on its first load, which takes seconds; keep that off the main actor.
+                // loadLocal reads only the verified files; FluidAudio's load could download unverified ones.
+                try await Task.detached(priority: .userInitiated) {
+                    _ = try AsrModels.loadLocal(
                         from: cacheDirectory,
                         version: version,
                         encoderPrecision: .int8
                     )
-                }
+                }.value
                 try Task.checkCancellation()
                 _ = try await PinnedFluidAudioModels.loadVerifiedVadManager()
                 try Task.checkCancellation()
@@ -360,6 +381,53 @@ class FluidAudioModelManager: ObservableObject {
                 logger.error("❌ FluidAudio download failed for \(modelName, privacy: .public): \(error, privacy: .public)")
             }
         }
+    }
+
+    /// Downloads a Parakeet model's pinned files into `cacheDirectory`, whose last component must be the repository's
+    /// folder name, and verifies them.
+    nonisolated static func downloadVerifiedParakeet(
+        _ repo: Repo,
+        version: AsrModelVersion,
+        pinnedRepository: PinnedModelRepository,
+        to cacheDirectory: URL,
+        progressHandler: ProgressHandler?
+    ) async throws {
+        try await downloadPinned(pinnedRepository, at: cacheDirectory) {
+            try await ModelHub.download(
+                repo,
+                to: cacheDirectory.deletingLastPathComponent(),
+                variant: version == .v3 ? ParakeetEncoderPrecision.int8.rawValue : nil,
+                additionalModelNames: [ModelNames.ASR.vocabularyFile],
+                progressHandler: downloadOnlyProgressHandler(forwarding: progressHandler)
+            )
+        }
+    }
+
+    nonisolated private static let pinnedDownloadLogger = Logger(
+        subsystem: "com.prakashjoshipax.voiceink",
+        category: "FluidAudioModelManager"
+    )
+
+    /// Points FluidAudio at the pinned commits, keeps an install that already matches the pin or runs `download`, then
+    /// verifies every file. Verification deletes the files and throws when any size or hash differs from the pin.
+    nonisolated static func downloadPinned(
+        _ repository: PinnedModelRepository,
+        at directory: URL,
+        download: () async throws -> Void
+    ) async throws {
+        PinnedFluidAudioModels.installRevisionPins()
+        if await PinnedFluidAudioModels.prepareForDownload(repository, at: directory) {
+            pinnedDownloadLogger.notice(
+                "Existing \(repository.displayName, privacy: .public) files match the pinned hashes; skipping download"
+            )
+        } else {
+            try await download()
+        }
+        try Task.checkCancellation()
+        try await PinnedFluidAudioModels.ensureVerified(repository, at: directory)
+        pinnedDownloadLogger.notice(
+            "Verified \(repository.remotePath, privacy: .public) at \(repository.revision, privacy: .public)"
+        )
     }
 
     nonisolated private static func optimizeParakeetUnifiedRealtimeModel() async throws {
@@ -449,7 +517,7 @@ class FluidAudioModelManager: ObservableObject {
         AsrModels.defaultCacheDirectory(for: version)
     }
 
-    nonisolated private static var parakeetUnifiedRequiredFiles: Set<String> {
+    nonisolated static var parakeetUnifiedRequiredFiles: Set<String> {
         ModelNames.ParakeetUnified.requiredModels(variant: parakeetUnifiedStreamingVariant)
             .union(ModelNames.ParakeetUnified.requiredModels(variant: parakeetUnifiedOfflineVariant))
             .union([parakeetUnifiedStreamingEncoderFile])
@@ -521,17 +589,7 @@ class FluidAudioModelManager: ObservableObject {
 
     // Matches the cache root used by FluidAudio's Unified managers.
     nonisolated private static func fluidAudioModelsRootDirectory() -> URL {
-        let fileManager = FileManager.default
-        if let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
-            return
-                appSupport
-                .appendingPathComponent("FluidAudio", isDirectory: true)
-                .appendingPathComponent("Models", isDirectory: true)
-        }
-
-        return fileManager.temporaryDirectory
-            .appendingPathComponent("FluidAudio", isDirectory: true)
-            .appendingPathComponent("Models", isDirectory: true)
+        PinnedFluidAudioModels.fluidAudioModelsRootDirectory
     }
 
     nonisolated private static func downloadOnlyProgressHandler(

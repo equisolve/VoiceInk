@@ -30,7 +30,7 @@ final class UnifiedModelCache<Manager: UnifiedModel> {
             let loaded = makeManager()
             let start = Date()
             do {
-                try await loaded.loadModels(from: FluidAudioModelManager.parakeetUnifiedCacheDirectory())
+                try await loaded.loadModels(from: FluidAudioModelManager.verifiedParakeetUnifiedCacheDirectory())
             } catch {
                 modelTask = nil
                 await loaded.cleanup()

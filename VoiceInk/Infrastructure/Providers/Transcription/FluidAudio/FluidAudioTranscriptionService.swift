@@ -70,7 +70,7 @@ class FluidAudioTranscriptionService: TranscriptionService {
         self.activeVersion = version
     }
 
-    private func ensureNemotronModelsLoaded(named modelName: String) async throws {
+    func ensureNemotronModelsLoaded(named modelName: String) async throws {
         if nemotronAsrManager != nil, activeNemotronModelName == modelName {
             return
         }
@@ -78,7 +78,7 @@ class FluidAudioTranscriptionService: TranscriptionService {
         await cleanupLoadedManagers()
 
         let manager = StreamingNemotronMultilingualAsrManager()
-        try await manager.loadModels(from: FluidAudioModelManager.nemotronCacheDirectory(for: modelName))
+        try await manager.loadModels(from: FluidAudioModelManager.verifiedNemotronCacheDirectory(for: modelName))
         self.nemotronAsrManager = manager
         self.activeNemotronModelName = modelName
     }
