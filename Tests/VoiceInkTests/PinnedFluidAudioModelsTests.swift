@@ -371,6 +371,24 @@ final class PinnedFluidAudioModelsTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
     }
 
+    /// An `encoder_v2.mlmodelc` folder that lost a file (here `analytics/coremldata.bin`, which FluidAudio's
+    /// completeness check doesn't read) would be skipped by FluidAudio, so every download would fail verification.
+    /// The folder must be removed before a download.
+    func testNemotronFolderWithAnIncompleteEncoderIsRemovedBeforeADownload() async throws {
+        for repository in [PinnedFluidAudioModels.nemotronLatin, PinnedFluidAudioModels.nemotronMultilingual] {
+            let directory = try makeDirectory()
+            try writeMarker(repository.revision, in: directory)
+            for file in repository.files where file.path != "encoder_v2.mlmodelc/analytics/coremldata.bin" {
+                try writeTamperedFile(repository, path: file.path, in: directory)
+            }
+
+            let isVerified = await PinnedFluidAudioModels.prepareForDownload(repository, at: directory)
+
+            XCTAssertFalse(isVerified, repository.displayName)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path), repository.displayName)
+        }
+    }
+
     // MARK: - Downloaded state
 
     /// FluidAudio 762baf6 downloaded Nemotron from `main`: encoder.mlmodelc, no encoder_v2.mlmodelc, no marker. That

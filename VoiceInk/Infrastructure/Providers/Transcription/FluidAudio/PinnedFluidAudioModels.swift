@@ -251,21 +251,27 @@ enum PinnedFluidAudioModels {
         return false
     }
 
-    /// True when the repository's `skipsDownloadWhenPresent` file is in `directory` and a pinned file outside
-    /// `downloadedSeparately` is missing. FluidAudio skips downloading that missing file, so the folder never
-    /// finishes. A Nemotron folder interrupted while FluidAudio downloads `encoder_v2.mlmodelc` has every other file,
-    /// so it returns false and FluidAudio resumes the encoder.
+    /// True when the repository's `skipsDownloadWhenPresent` file is in `directory` and FluidAudio would skip a pinned
+    /// file that is missing, so the folder never finishes. That's a missing file outside `downloadedSeparately`, or a
+    /// missing file inside a `downloadedSeparately` folder that exists: FluidAudio moves that folder into place whole,
+    /// and its completeness check doesn't look at every file (for example `analytics/coremldata.bin`), so it may skip
+    /// a folder that lost a file. A Nemotron folder interrupted while FluidAudio downloads `encoder_v2.mlmodelc` has
+    /// every other file and no `encoder_v2.mlmodelc` folder yet, so it returns false and FluidAudio resumes the encoder.
     private static func downloadSkipsAMissingFile(_ repository: PinnedModelRepository, at directory: URL) -> Bool {
+        let fileManager = FileManager.default
         guard let skipFile = repository.skipsDownloadWhenPresent,
-            FileManager.default.fileExists(atPath: directory.appendingPathComponent(skipFile).path)
+            fileManager.fileExists(atPath: directory.appendingPathComponent(skipFile).path)
         else {
             return false
         }
+        let separateFolderExists = repository.downloadedSeparately.map {
+            fileManager.fileExists(atPath: directory.appendingPathComponent($0).path)
+        } ?? false
         return repository.files.contains { file in
-            if let separate = repository.downloadedSeparately, file.path.hasPrefix(separate) {
+            if let separate = repository.downloadedSeparately, file.path.hasPrefix(separate), !separateFolderExists {
                 return false
             }
-            return !FileManager.default.fileExists(atPath: directory.appendingPathComponent(file.path).path)
+            return !fileManager.fileExists(atPath: directory.appendingPathComponent(file.path).path)
         }
     }
 
