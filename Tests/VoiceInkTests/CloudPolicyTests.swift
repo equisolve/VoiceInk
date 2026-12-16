@@ -417,11 +417,7 @@ final class CloudPolicyTests: XCTestCase {
     @MainActor
     func testCloudTranscriptionRequestThrowsBeforeNetworking() async throws {
         setCloudDisabled(true)
-        let container = try ModelContainer(
-            for: Schema([VocabularyWord.self]),
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-        )
-        let service = CloudTranscriptionService(modelContext: container.mainContext)
+        let service = CloudTranscriptionService()
         let missingAudio = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).wav")
 
         let cloudModels = TranscriptionModelRegistry.models.filter {
@@ -449,14 +445,10 @@ final class CloudPolicyTests: XCTestCase {
     @MainActor
     func testCloudStreamingRequestThrowsBeforeNetworking() async throws {
         setCloudDisabled(true)
-        let container = try ModelContainer(
-            for: Schema([VocabularyWord.self]),
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-        )
         let model = try XCTUnwrap(
             TranscriptionModelRegistry.models.first { $0.supportsStreaming && !CloudPolicy.isLocalTranscriptionProvider($0.provider) }
         )
-        let service = StreamingTranscriptionService(modelContext: container.mainContext)
+        let service = StreamingTranscriptionService()
 
         do {
             try await service.startStreaming(model: model, context: TranscriptionRequestContext(language: "en", prompt: nil))
@@ -475,5 +467,83 @@ final class CloudPolicyTests: XCTestCase {
         XCTAssertFalse(result.isValid)
         XCTAssertEqual(result.errorMessage, CloudPolicyError.cloudEnhancementDisabled(providerName: "OpenAI").errorDescription)
         XCTAssertEqual(RecordingURLProtocol.requests, [])
+    }
+
+    // MARK: - Providers and paths added in upstream 2.22 through 2.30
+
+    func testUpstream230ProvidersClassified() {
+        // Zoom Scribe is the only transcription provider added since 2.21; it sends audio to Zoom.
+        XCTAssertFalse(CloudPolicy.isTranscriptionAllowed(.zoomScribe, cloudAllowed: false))
+        XCTAssertFalse(CloudPolicy.isTranscriptionAllowed(.openRouter, cloudAllowed: false))
+        XCTAssertFalse(CloudPolicy.isTranscriptionAllowed(.assemblyAI, cloudAllowed: false))
+
+        // Cohere Transcribe runs on this Mac through transcribe.cpp; only the model file is downloaded.
+        let cohereModels = TranscriptionModelRegistry.models.filter { $0.name.hasPrefix("cohere-transcribe") }
+        XCTAssertFalse(cohereModels.isEmpty, "The registry should list the Cohere Transcribe models")
+        for model in cohereModels {
+            XCTAssertEqual(model.provider, .transcribeCpp, model.name)
+            XCTAssertTrue(CloudPolicy.isTranscriptionAllowed(model, cloudAllowed: false), model.name)
+        }
+    }
+
+    func testEveryNewCloudTranscriptionModelIsBlocked() {
+        let blocked = Set(
+            TranscriptionModelRegistry.models
+                .filter { !CloudPolicy.isTranscriptionAllowed($0, cloudAllowed: false) }
+                .map(\.provider)
+        )
+        // OpenRouter's transcription models load at run time, so they aren't in the registry;
+        // testUpstream230ProvidersClassified covers the OpenRouter provider.
+        for provider in [ModelProvider.zoomScribe, .assemblyAI, .elevenLabs, .soniox] {
+            XCTAssertTrue(blocked.contains(provider), "\(provider.rawValue) models should be blocked")
+        }
+    }
+
+    @MainActor
+    func testEveryCloudStreamingModelRefusedBeforeNetworking() async throws {
+        setCloudDisabled(true)
+        let streamingModels = TranscriptionModelRegistry.models.filter {
+            $0.supportsStreaming && !CloudPolicy.isLocalTranscriptionProvider($0.provider)
+        }
+        let providers = Set(streamingModels.map(\.provider))
+        for provider in [ModelProvider.zoomScribe, .elevenLabs, .soniox, .assemblyAI] {
+            XCTAssertTrue(providers.contains(provider), "Expected a streaming \(provider.rawValue) model")
+        }
+
+        for model in streamingModels {
+            let service = StreamingTranscriptionService()
+            do {
+                try await service.startStreaming(
+                    model: model, context: TranscriptionRequestContext(language: "en", prompt: nil))
+                XCTFail("Streaming to \(model.name) should have been refused")
+            } catch {
+                XCTAssertEqual(error as? CloudPolicyError, .cloudTranscriptionDisabled, "\(model.name): \(error)")
+            }
+        }
+
+        XCTAssertEqual(RecordingURLProtocol.requests, [])
+    }
+
+    @MainActor
+    func testTranscriptionKeyVerificationRefusedForEveryCloudProvider() async {
+        setCloudDisabled(true)
+        XCTAssertTrue(CloudProviderRegistry.allProviders.contains { $0.modelProvider == .zoomScribe })
+
+        for provider in CloudProviderRegistry.allProviders {
+            let result = await provider.verifyAPIKeyIfCloudAllowed("test-key")
+            XCTAssertFalse(result.isValid, provider.providerKey)
+            XCTAssertEqual(
+                result.errorMessage, CloudPolicyError.cloudTranscriptionDisabled.localizedDescription, provider.providerKey)
+        }
+
+        XCTAssertEqual(RecordingURLProtocol.requests, [])
+    }
+
+    func testSearchHidesUpdateSettingsWithoutFeed() {
+        let withFeed = AppSearchIndex.results(for: "update", library: AppSearchLibrary(hasUpdateFeed: true))
+        XCTAssertTrue(withFeed.contains { $0.anchor == .checkForUpdates })
+
+        let withoutFeed = AppSearchIndex.results(for: "update", library: AppSearchLibrary(hasUpdateFeed: false))
+        XCTAssertFalse(withoutFeed.contains { $0.anchor == .checkForUpdates || $0.anchor == .automaticUpdates })
     }
 }

@@ -256,8 +256,7 @@ final class ManagedAIClientTests: XCTestCase {
         let prompt = try XCTUnwrap(PromptTemplates.seedPrompts.first { $0.id == PromptTemplates.defaultPromptId })
         let service = AIEnhancementService(aiService: AIService(defaultModeStore: FakeDefaultModeStore()),modelContext: container.mainContext)
         let configuration = EnhancementRuntimeConfiguration(
-            mode: nil, isEnabled: true, prompt: prompt, provider: .managed, modelName: nil,
-            useClipboardContext: false, useSelectedTextContext: false, useScreenCaptureContext: false)
+            mode: nil, isEnabled: true, prompt: prompt, provider: .managed, modelName: nil)
 
         let result = try await service.enhance("send it to the core vain team", configuration: configuration)
 
@@ -266,10 +265,14 @@ final class ManagedAIClientTests: XCTestCase {
         XCTAssertEqual(request.url.absoluteString, completionsURL)
         let messages = try XCTUnwrap(request.body?["messages"] as? [[String: String]])
         XCTAssertEqual(messages.map { $0["role"] }, ["system", "user"])
-        let system = try XCTUnwrap(messages.first?["content"])
-        XCTAssertEqual(system, prompt.finalPromptText + "\n\n" + Self.vocabularySection("Important Vocabulary: Jamf, Quorvane"))
-        XCTAssertTrue(system.contains("Clean <TRANSCRIPT> into polished, readable, general-purpose text."))
-        XCTAssertEqual(messages.last?["content"], "\n<TRANSCRIPT>\nsend it to the core vain team\n</TRANSCRIPT>")
+        XCTAssertEqual(messages.first?["content"], prompt.systemText)
+        // The custom vocabulary goes first in the user message, then the transcript.
+        let user = try XCTUnwrap(messages.last?["content"])
+        let vocabulary = try XCTUnwrap(user.components(separatedBy: "</custom_vocabulary>").first)
+        XCTAssertTrue(vocabulary.contains("<custom_vocabulary>"), user)
+        XCTAssertTrue(vocabulary.contains("Quorvane"), user)
+        XCTAssertTrue(vocabulary.contains("Jamf"), user)
+        XCTAssertTrue(user.hasSuffix("<TRANSCRIPT>\nsend it to the core vain team\n</TRANSCRIPT>"), user)
     }
 
     /// Opt-in check against a real OpenAI-compatible proxy, such as LiteLLM. Set `VOICEINK_PROXY_URL`,
@@ -291,23 +294,12 @@ final class ManagedAIClientTests: XCTestCase {
         let prompt = try XCTUnwrap(PromptTemplates.seedPrompts.first { $0.id == PromptTemplates.defaultPromptId })
         let service = AIEnhancementService(aiService: AIService(defaultModeStore: FakeDefaultModeStore()),modelContext: container.mainContext)
         let configuration = EnhancementRuntimeConfiguration(
-            mode: nil, isEnabled: true, prompt: prompt, provider: .managed, modelName: nil,
-            useClipboardContext: false, useSelectedTextContext: false, useScreenCaptureContext: false)
+            mode: nil, isEnabled: true, prompt: prompt, provider: .managed, modelName: nil)
 
         let result = try await service.enhance(
             "um please send the numbers to the core vain team before friday", configuration: configuration)
 
         XCTAssertTrue(result.text.contains("Quorvane"), result.text)
         XCTAssertFalse(result.text.lowercased().contains("um "), result.text)
-    }
-
-    private static func vocabularySection(_ vocabulary: String) -> String {
-        """
-        # Custom Vocabulary
-        Use these custom vocabulary words, proper nouns, acronyms, product names, and technical terms as the spelling authority. When the text clearly refers to one of these entries, replace similar-sounding or phonetically close transcription mistakes with the exact spelling shown below. Do not force a replacement when the text clearly means something else:
-        <CUSTOM_VOCABULARY>
-        \(vocabulary)
-        </CUSTOM_VOCABULARY>
-        """
     }
 }

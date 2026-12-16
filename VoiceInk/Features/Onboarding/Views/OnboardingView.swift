@@ -11,7 +11,7 @@ struct OnboardingView: View {
     // Redraws the practice steps when the person signs in or out, or the organization endpoint changes.
     @ObservedObject private var managedAISignIn = ManagedAISignInController.shared
     @ObservedObject private var cloudPolicyMonitor = CloudPolicyMonitor.shared
-    let contentMaxWidth: CGFloat = 560
+    let contentMaxWidth: CGFloat = 640
 
     var body: some View {
         let isTranscriptionModelDownloaded = coordinator.isTranscriptionModelDownloaded(
@@ -184,41 +184,6 @@ struct OnboardingView: View {
                             )
                         },
                         onContinue: {
-                            #if LOCAL_BUILD
-                                coordinator.flow.completeOnboarding(
-                                    isTranscriptionSetupReady: isTranscriptionSetupReady
-                                ) {
-                                    hasCompletedOnboardingV2 = true
-                                }
-                            #else
-                                coordinator.flow.goToLicenseStep(
-                                    isTranscriptionSetupReady: isTranscriptionSetupReady
-                                )
-                            #endif
-                        }
-                    )
-                    .transition(.opacity)
-                case .license:
-                    OnboardingLicenseScreen(
-                        licenseViewModel: coordinator.licenseViewModel,
-                        licenseKeyDraft: $coordinator.licenseKeyDraft,
-                        onBack: {
-                            coordinator.flow.goToPreviousLicenseStep(
-                                isTranscriptionSetupReady: isTranscriptionSetupReady
-                            )
-                        },
-                        onPurchase: {
-                            coordinator.licenseViewModel.openPurchaseLink()
-                        },
-                        onStartTrial: {
-                            coordinator.flow.startLicenseTrial(
-                                isTranscriptionSetupReady: isTranscriptionSetupReady
-                            ) {
-                                hasCompletedOnboardingV2 = true
-                            }
-                        },
-                        onActivate: coordinator.flow.activateLicense,
-                        onFinish: {
                             coordinator.flow.completeOnboarding(
                                 isTranscriptionSetupReady: isTranscriptionSetupReady
                             ) {
@@ -242,22 +207,20 @@ struct OnboardingView: View {
         }
         .frame(minWidth: 820, minHeight: 680)
         .overlay(alignment: .topTrailing) {
-            if showsSkipButton && coordinator.requiredPermissionsGranted {
-                Button("Skip") {
-                    coordinator.flow.skipOnboarding {
-                        hasCompletedOnboardingV2 = true
-                    }
+            Button("Skip") {
+                coordinator.flow.skipOnboarding {
+                    hasCompletedOnboardingV2 = true
                 }
-                .buttonStyle(.borderless)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(AppTheme.Action.secondaryForeground)
-                .padding(8)
-                .contentShape(Rectangle())
-                .help("Skip the remaining onboarding steps")
-                .accessibilityLabel("Skip onboarding")
-                .padding(.trailing, 28)
-                .padding(.top, 20)
             }
+            .buttonStyle(.borderless)
+            .font(.body.weight(.medium))
+            .foregroundStyle(AppTheme.Text.primary)
+            .padding(8)
+            .contentShape(Rectangle())
+            .help("Skip the remaining onboarding steps")
+            .accessibilityLabel("Skip onboarding")
+            .padding(.trailing, 28)
+            .padding(.top, 20)
         }
         .animation(.easeInOut(duration: 0.22), value: coordinator.stage)
         .onAppear {
@@ -317,15 +280,6 @@ struct OnboardingView: View {
 
     private func refreshUsableTranscriptionModels() {
         coordinator.usableTranscriptionModelKeys = Set(transcriptionModelManager.usableModels.map(\.selectionKey))
-    }
-
-    private var showsSkipButton: Bool {
-        switch coordinator.stage {
-        case .permissions, .microphone, .model, .api:
-            return false
-        case .experience, .contextAwareness, .trust, .license:
-            return true
-        }
     }
 
 }

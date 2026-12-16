@@ -34,7 +34,6 @@ final class CoreAudioRecorder: @unchecked Sendable {
     private var isRecording = false
     private var isAudioUnitInitialized = false
     private var currentDeviceID: AudioDeviceID = 0
-    private var recordingURL: URL?
 
     // Device format (what the hardware provides)
     private var deviceFormat = AudioStreamBasicDescription()
@@ -163,8 +162,6 @@ final class CoreAudioRecorder: @unchecked Sendable {
         try prepare(deviceID: deviceID, selectedInputChannels: selectedInputChannels)
 
         do {
-            recordingURL = url
-
             // The output file is per recording; the AUHAL setup above is reused.
             try createOutputFile(at: url)
             resetAudioProcessingState()
@@ -174,7 +171,6 @@ final class CoreAudioRecorder: @unchecked Sendable {
             isRecording = false
             recordingActive.store(false, ordering: .releasing)
             closeOutputFile()
-            recordingURL = nil
             teardownPreparedAudioUnit()
             throw error
         }
@@ -209,7 +205,6 @@ final class CoreAudioRecorder: @unchecked Sendable {
 
         let shouldInvalidatePreparation = capturedTooLittleAudio()
         closeOutputFile()
-        recordingURL = nil
 
         // Rebuild the input next time if too little audio was captured.
         if shouldInvalidatePreparation {
@@ -240,14 +235,11 @@ final class CoreAudioRecorder: @unchecked Sendable {
     func teardown() {
         stopRecording()
         teardownPreparedAudioUnit()
-        recordingURL = nil
         currentDeviceID = 0
         resetMeters()
     }
 
     var isCurrentlyRecording: Bool { isRecording }
-    var currentRecordingURL: URL? { recordingURL }
-    var currentDevice: AudioDeviceID { currentDeviceID }
 
     /// Switches to a new input device mid-recording without stopping the file write
     func switchDevice(to newDeviceID: AudioDeviceID, selectedInputChannels: [UInt32]? = nil) throws {
@@ -1317,6 +1309,25 @@ enum CoreAudioRecorderError: LocalizedError {
     case failedToSetFileFormat(status: OSStatus)
     case failedToInitialize(status: OSStatus)
     case failedToStart(status: OSStatus)
+
+    var status: OSStatus? {
+        switch self {
+        case .audioUnitNotFound, .audioUnitNotInitialized, .deviceNotAvailable:
+            return nil
+        case .failedToCreateAudioUnit(let status), .failedToEnableInput(let status),
+            .failedToDisableOutput(let status), .failedToSetDevice(let status),
+            .failedToGetDeviceFormat(let status), .failedToSetFormat(let status),
+            .failedToSetCallback(let status), .failedToCreateFile(let status),
+            .failedToSetFileFormat(let status), .failedToInitialize(let status),
+            .failedToStart(let status):
+            return status
+        }
+    }
+
+    /// True when coreaudiod has stopped answering and macOS audio needs a restart.
+    static func isAudioSystemNotRunning(_ error: Error) -> Bool {
+        (error as? CoreAudioRecorderError)?.status == kAudioHardwareNotRunningError
+    }
 
     var errorDescription: String? {
         switch self {

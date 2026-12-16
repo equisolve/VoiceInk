@@ -8,7 +8,6 @@ enum OnboardingStage: String, CaseIterable {
     case experience
     case contextAwareness
     case trust
-    case license
 
     var stepNumber: Int {
         switch self {
@@ -26,8 +25,6 @@ enum OnboardingStage: String, CaseIterable {
             return 6
         case .trust:
             return 7
-        case .license:
-            return 8
         }
     }
 
@@ -47,8 +44,6 @@ enum OnboardingStage: String, CaseIterable {
             return "slider.horizontal.3"
         case .trust:
             return "lock.shield"
-        case .license:
-            return "checkmark.seal.fill"
         }
     }
 
@@ -68,8 +63,6 @@ enum OnboardingStage: String, CaseIterable {
             return String(localized: "VoiceInk is Context-Aware")
         case .trust:
             return String(localized: "VoiceInk is Open Source")
-        case .license:
-            return String(localized: "Buy VoiceInk License")
         }
     }
 
@@ -93,8 +86,6 @@ enum OnboardingStage: String, CaseIterable {
                 localized: "VoiceInk can select the right mode from the app you are using and the rules you configure.")
         case .trust:
             return String(localized: "VoiceInk is private by default. No data leaves your device unless you opt in.")
-        case .license:
-            return String(localized: "Activate an existing key, purchase a license, or start a 7-day free trial.")
         }
     }
 
@@ -128,8 +119,8 @@ enum OnboardingPermissionKind: String, CaseIterable, Identifiable {
 
         case .accessibility:
             return OnboardingPermissionDescriptor(
-                title: String(localized: "Accessibility"),
-                subtitle: String(localized: "VoiceInk uses Accessibility to type transcriptions directly into any app.")
+                title: ControlPermission.settingsName,
+                subtitle: String(localized: "Lets VoiceInk type into other apps and use its shortcut everywhere.")
             )
 
         case .screenRecording:
@@ -150,6 +141,8 @@ struct OnboardingPermissionDescriptor {
 enum OnboardingPermissionStatus: Equatable {
     case granted
     case needsAccess
+    /// Granted for chosen apps only, which isn't enough (macOS 27.3 and later).
+    case limited
     case denied
     case restricted
     case unknown
@@ -159,7 +152,7 @@ enum OnboardingPermissionStatus: Equatable {
     }
 
     var requiresSettings: Bool {
-        self == .denied || self == .restricted
+        self == .denied || self == .restricted || self == .limited
     }
 
     var label: String {
@@ -168,6 +161,8 @@ enum OnboardingPermissionStatus: Equatable {
             return String(localized: "Granted")
         case .needsAccess:
             return String(localized: "Needs access")
+        case .limited:
+            return String(localized: "Limited")
         case .denied:
             return String(localized: "Denied")
         case .restricted:
@@ -183,7 +178,7 @@ enum OnboardingPermissionStatus: Equatable {
             return AppTheme.Text.secondary
         case .needsAccess:
             return AppTheme.Text.secondary
-        case .denied, .restricted:
+        case .denied, .restricted, .limited:
             return AppTheme.Status.error
         case .unknown:
             return AppTheme.Text.secondary

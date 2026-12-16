@@ -49,7 +49,8 @@ final class CustomAIProviderManager: ObservableObject {
 
     private let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "CustomAIProviderManager")
     private let providersKey = "customAIProviders"
-    private let defaults = AppPreferences.defaults
+    // Read each time: upstream 2.30 creates `shared` during launch, before the test bundle swaps the domain.
+    private var defaults: UserDefaults { AppPreferences.defaults }
 
     private init() {
         loadProviders()

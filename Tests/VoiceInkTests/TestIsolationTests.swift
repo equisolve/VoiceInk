@@ -23,11 +23,11 @@ final class TestIsolationTests: XCTestCase {
         XCTAssertEqual(keychain.service, "com.prakashjoshipax.VoiceInk.Tests")
 
         let key = "TestIsolation_\(UUID().uuidString)"
-        XCTAssertFalse(keychain.exists(forKey: key))
+        XCTAssertEqual(keychain.exists(forKey: key), false)
         XCTAssertTrue(keychain.save("secret", forKey: key))
         XCTAssertEqual(keychain.getString(forKey: key), "secret")
         XCTAssertTrue(keychain.delete(forKey: key))
-        XCTAssertFalse(keychain.exists(forKey: key))
+        XCTAssertEqual(keychain.exists(forKey: key), false)
     }
 
     func testAPIKeyManagerUsesTheMemoryStore() {

@@ -577,7 +577,7 @@ final class ManagedDefaultsTests: XCTestCase {
         )
         XCTAssertEqual(resolution.transcriptionModel?.selectionKey, parakeet)
         XCTAssertEqual(resolution.enhancementProvider, .voiceInkRefine)
-        XCTAssertEqual(resolution.enhancementModel, VoiceInkRefineService.modelName, "Refine has one model")
+        XCTAssertEqual(resolution.enhancementModel, ManagedDefaults.voiceInkRefineModel.rawValue, "Managed defaults always use the managed Refine model")
         XCTAssertEqual(resolution.ignored, [])
     }
 
@@ -640,7 +640,7 @@ final class ManagedDefaultsTests: XCTestCase {
             ManagedDefaults(defaults: defaults), transcriptionModels: target.transcriptionModels, isCloudAllowed: false,
             voiceInkRefineUnavailableReason: nil, managedEndpoint: nil)
         XCTAssertEqual(resolution.enhancementProvider, .voiceInkRefine)
-        XCTAssertEqual(resolution.enhancementModel, VoiceInkRefineService.modelName)
+        XCTAssertEqual(resolution.enhancementModel, ManagedDefaults.voiceInkRefineModel.rawValue)
         XCTAssertEqual(resolution.enhancementEnabled, true)
         XCTAssertEqual(resolution.ignored.count, 1, "\(resolution.ignored)")
 
@@ -941,12 +941,12 @@ final class ManagedDefaultsTests: XCTestCase {
     func testModelStepFallsBackToParakeetWithoutClaimingTheOrganizationChoseIt() {
         defaults.set("VoiceInk Refine", forKey: ManagedDefaults.enhancementProviderKey)
         let enhancementOnly = OnboardingCoordinator(defaults: defaults).managedModelStepContent
-        XCTAssertEqual(enhancementOnly?.model.selectionKey, parakeet)
+        XCTAssertEqual(enhancementOnly?.model.selectionKey, StarterModeFactory.defaultTranscriptionModelName)
         XCTAssertEqual(enhancementOnly?.isOrganizationChoice, false)
 
         defaults.set("apple-speech", forKey: ManagedDefaults.transcriptionModelKey)
         let noDownload = OnboardingCoordinator(defaults: defaults).managedModelStepContent
-        XCTAssertEqual(noDownload?.model.selectionKey, parakeet)
+        XCTAssertEqual(noDownload?.model.selectionKey, StarterModeFactory.defaultTranscriptionModelName)
         XCTAssertEqual(noDownload?.isOrganizationChoice, false)
     }
 
@@ -1063,12 +1063,12 @@ final class LiveManagedDefaultsTargetTests: XCTestCase {
             TranscriptionModelRegistry.models.first { $0.selectionKey == "parakeet-tdt-0.6b-v2" })
 
         target.selectTranscriptionModel(parakeet)
-        target.applyEnhancement(provider: .voiceInkRefine, model: VoiceInkRefineService.modelName, enabled: true)
+        target.applyEnhancement(provider: .voiceInkRefine, model: ManagedDefaults.voiceInkRefineModel.rawValue, enabled: true)
 
         let mode = try XCTUnwrap(ModeManager.shared.getConfiguration(with: dictation.id))
         XCTAssertEqual(mode.selectedTranscriptionModelName, "parakeet-tdt-0.6b-v2")
         XCTAssertEqual(mode.selectedAIProvider, "VoiceInk Refine")
-        XCTAssertEqual(mode.selectedAIModel, VoiceInkRefineService.modelName)
+        XCTAssertEqual(mode.selectedAIModel, ManagedDefaults.voiceInkRefineModel.rawValue)
         XCTAssertTrue(mode.isAIEnhancementEnabled)
         XCTAssertEqual(mode.selectedPrompt, PromptTemplates.defaultPromptId.uuidString)
         XCTAssertEqual(preferences.string(forKey: "CurrentTranscriptionModel"), "parakeet-tdt-0.6b-v2")

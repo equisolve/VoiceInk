@@ -47,7 +47,7 @@ struct EnhancementProviderLock: Equatable {
         resolve(
             defaults: AppPreferences.defaults,
             isCloudAllowed: CloudPolicy.isCloudAllowed,
-            voiceInkRefineUnavailableReason: VoiceInkRefineService.shared.unavailableDescription,
+            voiceInkRefineUnavailableReason: VoiceInkRefineService.service(for: ManagedDefaults.voiceInkRefineModel).unavailableDescription,
             managedEndpoint: ManagedAIEndpoint.current
         ).lock
     }

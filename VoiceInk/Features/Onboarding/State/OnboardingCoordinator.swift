@@ -2,9 +2,6 @@ import SwiftUI
 
 @MainActor
 final class OnboardingCoordinator: ObservableObject {
-    let licenseViewModel = LicenseViewModel.shared
-    @Published var licenseKeyDraft = ""
-
     @Published var storedStage: String {
         didSet {
             defaults.set(storedStage, forKey: OnboardingStorageKeys.stage)
@@ -110,11 +107,10 @@ final class OnboardingCoordinator: ObservableObject {
     }
 
     var stage: OnboardingStage {
-        #if LOCAL_BUILD
-            if storedStage == OnboardingStage.license.rawValue {
-                return .trust
-            }
-        #endif
+        // The license step was removed; someone who quit on it resumes at the last step.
+        if storedStage == "license" {
+            return .trust
+        }
 
         if let stage = OnboardingStage(rawValue: storedStage) {
             return stage
@@ -152,10 +148,6 @@ final class OnboardingCoordinator: ObservableObject {
             return setupStepCount + activeExperienceSteps.count + contextAwarenessStepCount + 1
         }
 
-        if stage == .license {
-            return setupStepCount + activeExperienceSteps.count + contextAwarenessStepCount + 2
-        }
-
         return stage.stepNumber
     }
 
@@ -171,11 +163,7 @@ final class OnboardingCoordinator: ObservableObject {
     }
 
     var totalStepCount: Int {
-        #if LOCAL_BUILD
-            setupStepCount + activeExperienceSteps.count + contextAwarenessStepCount + 1
-        #else
-            setupStepCount + activeExperienceSteps.count + contextAwarenessStepCount + 2
-        #endif
+        setupStepCount + activeExperienceSteps.count + contextAwarenessStepCount + 1
     }
 
     var experienceStep: OnboardingExperienceStep {
@@ -323,7 +311,7 @@ final class OnboardingCoordinator: ObservableObject {
     var onboardingTranscriptionProviderOptions: [any CloudProvider] {
         let preferredOrder = [
             "AssemblyAI", "Cartesia", "Deepgram", "ElevenLabs", "Soniox",
-            "Speechmatics", "xAI", "Mistral", "Groq", "Gemini",
+            "Speechmatics", "xAI", "Mistral", "Groq", "Gemini", "Zoom Scribe",
         ]
 
         return CloudProviderRegistry.allProviders.sorted { first, second in
@@ -392,7 +380,7 @@ final class OnboardingCoordinator: ObservableObject {
             ManagedDefaults(defaults: defaults),
             transcriptionModels: TranscriptionModelRegistry.models,
             isCloudAllowed: CloudPolicy.isCloudAllowed(in: defaults),
-            voiceInkRefineUnavailableReason: VoiceInkRefineService.shared.unavailableDescription
+            voiceInkRefineUnavailableReason: VoiceInkRefineService.service(for: ManagedDefaults.voiceInkRefineModel).unavailableDescription
         )
     }
 
@@ -458,7 +446,7 @@ final class OnboardingCoordinator: ObservableObject {
         EnhancementProviderLock.resolve(
             defaults: defaults,
             isCloudAllowed: CloudPolicy.isCloudAllowed(in: defaults),
-            voiceInkRefineUnavailableReason: VoiceInkRefineService.shared.unavailableDescription,
+            voiceInkRefineUnavailableReason: VoiceInkRefineService.service(for: ManagedDefaults.voiceInkRefineModel).unavailableDescription,
             managedEndpoint: ManagedAIEndpoint.current(in: defaults)
         ).lock
     }
@@ -547,7 +535,7 @@ final class OnboardingCoordinator: ObservableObject {
     }
 
     /// What the managed model step shows and downloads: the organization's default when it's a local model of any
-    /// kind, otherwise Parakeet V3 (for a profile that sets only enhancement, or a default that needs no download
+    /// kind, otherwise the default onboarding model, Parakeet Ultra (for a profile that sets only enhancement, or a default that needs no download
     /// but can't run yet). Nil outside managed setup.
     var managedModelStepContent: OnboardingManagedModel? {
         guard isManagedSetup else { return nil }
@@ -562,7 +550,7 @@ final class OnboardingCoordinator: ObservableObject {
     private var defaultOnboardingTranscriptionModel: FluidAudioModel? {
         TranscriptionModelRegistry.models
             .compactMap { $0 as? FluidAudioModel }
-            .first { $0.name == "parakeet-tdt-0.6b-v3" }
+            .first { $0.name == StarterModeFactory.defaultTranscriptionModelName }
     }
 
     func selectedOnboardingTranscriptionProviderKeyBinding() -> Binding<String> {

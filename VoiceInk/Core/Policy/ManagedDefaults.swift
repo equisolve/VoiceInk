@@ -17,6 +17,11 @@ struct ManagedDefaults: Equatable {
     /// Opens VoiceInk at login. Applied once per value, independent of `ManagedDefaultsVersion`.
     static let launchAtLoginKey = "DefaultLaunchAtLogin"
 
+    /// The VoiceInk Refine model the managed defaults use: `AutoDownloadModels` downloads it when it names
+    /// `VoiceInk Refine` or this model, and `DefaultEnhancementProvider` `VoiceInk Refine` selects it. Upstream 2.21
+    /// had only this model, so existing profiles keep the same model.
+    static let voiceInkRefineModel: VoiceInkRefineModel = .v1
+
     static let profileKeys = [
         transcriptionModelKey, enhancementProviderKey, enhancementModelKey,
         enhancementEnabledKey, autoDownloadModelsKey, shortcutKey, versionKey, EnhancementProviderLock.key,
@@ -131,7 +136,7 @@ struct ManagedDefaultsResolution {
     var ignored: [String] = []
 
     /// - Parameter voiceInkRefineUnavailableReason: Why VoiceInk Refine can't run on this Mac, or nil when it can.
-    ///   Comes from `VoiceInkRefineService.unavailableDescription` (Apple silicon with at least 16 GB of memory).
+    ///   Comes from the `unavailableDescription` of the `ManagedDefaults.voiceInkRefineModel` service.
     /// - Parameter managedEndpoint: The organization AI endpoint, which `DefaultEnhancementProvider` can name.
     init(
         _ managed: ManagedDefaults,
@@ -166,7 +171,7 @@ struct ManagedDefaultsResolution {
                     ignored.append("\(ManagedDefaults.enhancementProviderKey) \(name) can't run on this Mac: \(reason)")
                 } else {
                     enhancementProvider = provider
-                    enhancementModel = provider == .voiceInkRefine ? provider.defaultModel : managed.enhancementModel
+                    enhancementModel = provider == .voiceInkRefine ? ManagedDefaults.voiceInkRefineModel.rawValue : managed.enhancementModel
                 }
             } else {
                 ignored.append("\(ManagedDefaults.enhancementProviderKey) \(name) is not an enhancement provider")
@@ -194,8 +199,8 @@ struct ManagedDefaultsResolution {
         }
 
         for id in managed.autoDownloadModels {
-            if id.caseInsensitiveCompare(VoiceInkRefineService.modelName) == .orderedSame
-                || id.caseInsensitiveCompare(VoiceInkRefineService.providerName) == .orderedSame
+            if id.caseInsensitiveCompare(ManagedDefaults.voiceInkRefineModel.rawValue) == .orderedSame
+                || id.caseInsensitiveCompare(AIProvider.voiceInkRefine.rawValue) == .orderedSame
             {
                 if let reason = voiceInkRefineUnavailableReason {
                     ignored.append("\(ManagedDefaults.autoDownloadModelsKey) \(id) can't run on this Mac: \(reason)")
@@ -264,7 +269,7 @@ struct ManagedDefaultsResolution {
         if voiceInkRefineUnavailableReason == nil {
             ignored.append("\(ManagedDefaults.enhancementProviderKey) \(name) is unavailable because \(reason); using VoiceInk Refine")
             enhancementProvider = .voiceInkRefine
-            enhancementModel = AIProvider.voiceInkRefine.defaultModel
+            enhancementModel = ManagedDefaults.voiceInkRefineModel.rawValue
         } else {
             ignored.append("\(ManagedDefaults.enhancementProviderKey) \(name) is unavailable because \(reason)")
         }
